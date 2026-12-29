@@ -84,79 +84,112 @@ jobs:
           class Dock(c: Context, val pick: (Int) -> Unit) : View(c) {
             private val d = resources.displayMetrics.density
             private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            private val names = listOf("Beranda", "Pengaturan", "Developer")
-            private val icons = listOf("🏠", "⚙️", "👨‍💻")
+            private val names = listOf("Beranda", "Panduan", "Pengaturan", "Profil")
             private var pos = 0f
-            private var stretch = 0f
-            private var dir = 0f
+            private var lift = 0f
             private var anim: ValueAnimator? = null
-            private fun cell() = (width - 16 * d) / 3
+            private fun cell() = (width - 40 * d) / 4
+            fun select(i: Int) { pos = i.toFloat(); invalidate() }
+
+            private fun items(cv: Canvas) {
+              val cy = height / 2f
+              for (i in 0..3) {
+                val x = 20 * d + cell() * (i + 0.5f)
+                val y = cy - 8 * d
+                p.shader = null
+                p.color = 0xFF2B2F36.toInt()
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 1.7f * d
+                p.strokeCap = Paint.Cap.ROUND
+                p.strokeJoin = Paint.Join.ROUND
+                if (i == 0) {
+                  cv.drawRoundRect(RectF(x - 10 * d, y - 6 * d, x + 10 * d, y + 8 * d), 4 * d, 4 * d, p)
+                  cv.drawCircle(x, y + d, 3.8f * d, p)
+                  cv.drawLine(x - 4 * d, y - 9 * d, x + 4 * d, y - 9 * d, p)
+                } else if (i == 1) {
+                  cv.drawRoundRect(RectF(x - 8 * d, y - 9 * d, x + 8 * d, y + 9 * d), 3 * d, 3 * d, p)
+                  for (n in -1..1) cv.drawLine(x - 4 * d, y + n * 4 * d, x + 4 * d, y + n * 4 * d, p)
+                } else if (i == 2) {
+                  for (n in -1..1) {
+                    cv.drawLine(x - 9 * d, y + n * 6 * d, x + 9 * d, y + n * 6 * d, p)
+                    cv.drawCircle(x + (if (n == 0) 4 else -3) * d, y + n * 6 * d, 2.2f * d, p)
+                  }
+                } else {
+                  cv.drawCircle(x, y - 4 * d, 4.5f * d, p)
+                  cv.drawArc(RectF(x - 8 * d, y + 3 * d, x + 8 * d, y + 17 * d), 180f, 180f, false, p)
+                }
+                p.style = Paint.Style.FILL
+                p.textSize = 11 * d
+                p.textAlign = Paint.Align.CENTER
+                cv.drawText(names[i], x, cy + 19 * d, p)
+              }
+            }
 
             override fun onDraw(cv: Canvas) {
-              val pad = 8 * d
-              val bar = RectF(pad, pad, width - pad, height - pad)
+              val cy = height / 2f
+              val bar = RectF(14 * d, 16 * d, width - 14 * d, height - 16 * d)
               p.style = Paint.Style.FILL
-              p.color = Color.WHITE
-              p.setShadowLayer(8 * d, 0f, 3 * d, 0x33000000)
+              p.shader = null
+              p.color = 0xF2FFFFFF.toInt()
+              p.setShadowLayer(14 * d, 0f, 4 * d, 0x22000000)
               cv.drawRoundRect(bar, bar.height() / 2, bar.height() / 2, p)
               p.clearShadowLayer()
-              val cx = pad + cell() * (pos + 0.5f)
-              val cy = height / 2f
-              val hw = cell() / 2 - 6 * d + stretch
-              val hh = bar.height() / 2 - 5 * d - stretch * 0.25f
-              val glass = RectF(cx - hw, cy - hh, cx + hw, cy + hh)
-              p.color = Color.WHITE
-              p.shader = LinearGradient(glass.left, glass.top, glass.right, glass.bottom,
-                intArrayOf(0x883EC8FF.toInt(), 0x33FFFFFF, 0x88B78CFF.toInt()), null, Shader.TileMode.CLAMP)
-              cv.drawRoundRect(glass, hh, hh, p)
-              for (n in 1..3) {
-                cv.drawCircle(cx - dir * (hw + n * 9 * d), cy + (n % 2 * 2 - 1) * 8 * d,
-                  stretch * (0.4f - n * 0.08f), p)
-              }
-              p.shader = null
+              val cx = 20 * d + cell() * (pos + 0.5f)
+              val hw = cell() / 2 + lift * 8 * d
+              val hh = bar.height() / 2 - 5 * d + lift * 14 * d
+              val lens = RectF(cx - hw, cy - hh, cx + hw, cy + hh)
+              p.color = Color.argb((255 * (1 - lift)).toInt(), 0xE4, 0xE5, 0xE9)
+              cv.drawRoundRect(lens, hh, hh, p)
+              items(cv)
+              if (lift < 0.01f) return
+              val clip = Path().apply { addRoundRect(lens, hh, hh, Path.Direction.CW) }
+              p.color = 0xFFF7F8FA.toInt()
+              p.setShadowLayer(12 * d * lift, 0f, 4 * d, 0x33000000)
+              cv.drawRoundRect(lens, hh, hh, p)
+              p.clearShadowLayer()
+              cv.save()
+              cv.clipPath(clip)
+              cv.scale(1 + 0.25f * lift, 1 + 0.25f * lift, cx, cy)
+              items(cv)
+              cv.restore()
               p.style = Paint.Style.STROKE
-              p.strokeWidth = 1.5f * d
-              p.color = 0x665B8DEF
-              cv.drawRoundRect(glass, hh, hh, p)
-              p.style = Paint.Style.FILL
-              p.color = 0xCCFFFFFF.toInt()
-              cv.drawRoundRect(RectF(cx - hw * 0.6f, glass.top + 3 * d, cx + hw * 0.2f,
-                glass.top + 7 * d), 3 * d, 3 * d, p)
-              p.textAlign = Paint.Align.CENTER
-              for (i in 0..2) {
-                val x = pad + cell() * (i + 0.5f)
-                p.color = 0xFF1F2937.toInt()
-                p.textSize = 20 * d
-                cv.drawText(icons[i], x, cy, p)
-                p.textSize = 12 * d
-                cv.drawText(names[i], x, cy + 18 * d, p)
+              p.strokeWidth = 3 * d
+              p.shader = SweepGradient(cx, cy, intArrayOf(0x6600C8FF, 0x11FFFFFF, 0x66FF9E2C,
+                0xFFFFFFFF.toInt(), 0x667C6CFF, 0x11FFFFFF, 0x6600C8FF), null)
+              cv.drawRoundRect(lens, hh, hh, p)
+              p.shader = null
+            }
+
+            private fun animateTo(target: Float, up: Float) {
+              anim?.cancel()
+              val x = pos
+              val l = lift
+              anim = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 380
+                interpolator = OvershootInterpolator(1.4f)
+                addUpdateListener {
+                  val v = it.animatedValue as Float
+                  pos = x + (target - x) * v
+                  lift = (l + (up - l) * v).coerceIn(0f, 1f)
+                  invalidate()
+                }
+                start()
               }
             }
 
             override fun onTouchEvent(e: MotionEvent): Boolean {
-              val at = ((e.x - 8 * d) / cell() - 0.5f).coerceIn(0f, 2f)
+              val at = ((e.x - 20 * d) / cell() - 0.5f).coerceIn(0f, 3f)
               when (e.action) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                MotionEvent.ACTION_DOWN -> animateTo(at, 1f)
+                MotionEvent.ACTION_MOVE -> {
                   anim?.cancel()
-                  dir = Math.signum(at - pos)
-                  stretch = minOf(Math.abs(at - pos) * cell(), 18 * d)
                   pos = at
+                  lift = 1f
                   invalidate()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                   val target = Math.round(at)
-                  val from = pos
-                  anim = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 420
-                    interpolator = OvershootInterpolator(2f)
-                    addUpdateListener {
-                      val v = it.animatedValue as Float
-                      pos = from + (target - from) * v
-                      stretch = 16 * d * Math.abs(1 - v)
-                      invalidate()
-                    }
-                    start()
-                  }
+                  animateTo(target.toFloat(), 0f)
                   pick(target)
                 }
               }
@@ -167,37 +200,78 @@ jobs:
           class MainActivity : Activity() {
             private lateinit var page: LinearLayout
             private var tab = 0
+            private lateinit var dock: Dock
+            private val bg = 0xFFF2F3F7.toInt()
+            private val ink = 0xFF15171C.toInt()
+            private val muted = 0xFF6B7280.toInt()
+            private val soft = 0xFFE8E9EC.toInt()
             private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
             override fun onCreate(b: Bundle?) {
               super.onCreate(b)
-              window.statusBarColor = Color.WHITE
-              window.navigationBarColor = Color.WHITE
+              window.statusBarColor = bg
+              window.navigationBarColor = bg
               window.decorView.systemUiVisibility =
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
               page = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(24), dp(32), dp(24), dp(24))
+                setPadding(dp(16), dp(20), dp(16), dp(110))
               }
-              setContentView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.WHITE)
-                addView(ScrollView(context).apply { addView(page) }, LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(Dock(context) { tab = it; show() }, LinearLayout.LayoutParams(-1, dp(84)))
+              setContentView(FrameLayout(this).apply {
+                setBackgroundColor(bg)
+                addView(ScrollView(context).apply { addView(page) })
+                dock = Dock(context) { tab = it; show() }
+              addView(dock,
+                  FrameLayout.LayoutParams(-1, dp(96), Gravity.BOTTOM))
               })
               show()
             }
 
-            private fun text(s: String, size: Float) = page.addView(TextView(this).apply {
-              text = s; textSize = size; setTextColor(0xFF1F2937.toInt())
-              setPadding(0, dp(8), 0, dp(8))
-            })
+            private fun text(to: LinearLayout, s: String, size: Float, color: Int, bold: Boolean = false) =
+              to.addView(TextView(this).apply {
+                text = s; textSize = size; setTextColor(color)
+                if (bold) typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(3), 0, dp(3))
+              })
 
-            private fun button(s: String, color: Int, act: () -> Unit) = page.addView(Button(this).apply {
-              text = s; setTextColor(Color.WHITE); stateListAnimator = null
-              background = GradientDrawable().apply { setColor(color); cornerRadius = dp(16).toFloat() }
-              setOnClickListener { act() }
-            }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+            private fun round(color: Int, r: Int) =
+              GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+
+            private fun card(): LinearLayout {
+              val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                background = round(Color.WHITE, 20)
+              }
+              page.addView(c, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+              return c
+            }
+
+            private fun button(to: LinearLayout, s: String, dark: Boolean, act: () -> Unit) =
+              to.addView(Button(this).apply {
+                text = s; isAllCaps = false; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (dark) Color.WHITE else ink)
+                stateListAnimator = null
+                background = round(if (dark) ink else soft, 14)
+                setOnClickListener { act() }
+              }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
+
+            private fun row(t: String, sub: String, act: () -> Unit = {}) {
+              val c = card()
+              c.orientation = LinearLayout.HORIZONTAL
+              c.gravity = Gravity.CENTER_VERTICAL
+              val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              text(left, t, 15f, ink, true)
+              text(left, sub, 12f, muted)
+              c.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+              text(c, "›", 24f, muted)
+              c.setOnClickListener { act() }
+            }
+
+            private fun header(t: String, sub: String) {
+              text(page, t, 26f, ink, true)
+              text(page, sub, 13f, muted)
+            }
 
             private fun addresses() = NetworkInterface.getNetworkInterfaces().toList()
               .flatMap { it.inetAddresses.toList() }
@@ -206,42 +280,49 @@ jobs:
 
             private fun show() {
               page.removeAllViews()
-              val blue = 0xFF3B82F6.toInt()
-              when (tab) {
-                0 -> {
-                  text("Mirror Gue", 30f)
-                  text(if (MirrorService.active) "🟢 Status: ON" else "⚪ Status: OFF", 18f)
-                  button("MULAI", blue) {
-                    val m = getSystemService(MediaProjectionManager::class.java)
-                    startActivityForResult(m.createScreenCaptureIntent(), 1)
-                  }
-                  button("STOP", 0xFFEF4444.toInt()) {
-                    stopService(Intent(this, MirrorService::class.java))
-                    MirrorService.active = false
-                    show()
-                  }
-                  if (MirrorService.active) {
-                    text("Buka di browser:\n" + addresses(), 17f)
-                    button("SALIN ALAMAT", 0xFF6B7280.toInt()) {
-                      getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("alamat", addresses()))
-                    }
+              if (tab == 0) {
+                header("Mirror Gue", "Versi 4.0 · Tampilkan layar HP di browser")
+                val a = card()
+                text(a, "Mirroring Layar", 17f, ink, true)
+                text(a, if (MirrorService.active) "Status: ON" else "Status: OFF", 13f, muted)
+                button(a, "Mulai Mirroring", true) {
+                  val m = getSystemService(MediaProjectionManager::class.java)
+                  startActivityForResult(m.createScreenCaptureIntent(), 1)
+                }
+                button(a, "Stop", false) {
+                  stopService(Intent(this, MirrorService::class.java))
+                  MirrorService.active = false
+                  show()
+                }
+                if (MirrorService.active) {
+                  val c = card()
+                  text(c, "Alamat", 17f, ink, true)
+                  text(c, addresses(), 14f, muted)
+                  button(c, "Salin Alamat", false) {
+                    getSystemService(ClipboardManager::class.java)
+                      .setPrimaryClip(ClipData.newPlainText("alamat", addresses()))
                   }
                 }
-                1 -> {
-                  text("Pengaturan", 30f)
-                  text("Kualitas gambar: ${MirrorService.quality}", 18f)
-                  for ((name, q) in listOf("Hemat" to 40, "Normal" to 60, "Tajam" to 85)) {
-                    button(name, if (MirrorService.quality == q) blue else 0xFF9CA3AF.toInt()) {
-                      MirrorService.quality = q
-                      show()
-                    }
-                  }
+                text(page, "Alat Umum", 17f, ink, true)
+                row("Kualitas Gambar", "Hemat, normal, atau tajam") { tab = 2; dock.select(2); show() }
+                row("Cara Pakai", "Langkah menampilkan layar") { tab = 1; dock.select(1); show() }
+              } else if (tab == 1) {
+                header("Panduan", "Cara menampilkan layar")
+                row("1. Sambungkan", "Satu WiFi atau hotspot")
+                row("2. Mulai", "Tekan Mulai, pilih Seluruh layar")
+                row("3. Buka alamat", "Ketik di browser perangkat lain")
+              } else if (tab == 2) {
+                header("Pengaturan", "Atur kualitas sesuai jaringan")
+                val c = card()
+                text(c, "Kualitas Gambar", 17f, ink, true)
+                for ((name, q) in listOf("Hemat" to 40, "Normal" to 60, "Tajam" to 85)) {
+                  button(c, name, MirrorService.quality == q) { MirrorService.quality = q; show() }
                 }
-                else -> {
-                  text("Developer", 30f)
-                  text("Dibuat oleh sdex724\nMirror Gue versi 2.0", 18f)
-                }
+              } else {
+                header("Profil", "Developer dan info aplikasi")
+                val c = card()
+                text(c, "sdex724", 17f, ink, true)
+                text(c, "Mirror Gue versi 4.0", 13f, muted)
               }
             }
 
