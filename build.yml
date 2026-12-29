@@ -1,0 +1,401 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Tulis kode
+        run: |
+          mkdir -p app/src/main/java/id/mirror
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application' version '8.5.2' apply false
+            id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+          }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application'
+            id 'org.jetbrains.kotlin.android'
+          }
+          android {
+            namespace 'id.mirror'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'id.mirror'
+              minSdk 29
+              targetSdk 34
+              versionCode 1
+              versionName '1.0'
+            }
+            compileOptions {
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
+            }
+            kotlinOptions { jvmTarget = '17' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+            <application android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" android:label="Mirror Gue">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".MirrorService" android:exported="false"
+                android:foregroundServiceType="mediaProjection"/>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/id/mirror/MainActivity.kt <<'EOF'
+          package id.mirror
+
+          import android.animation.ValueAnimator
+          import android.app.Activity
+          import android.content.*
+          import android.graphics.*
+          import android.graphics.drawable.GradientDrawable
+          import android.media.projection.MediaProjectionManager
+          import android.os.Bundle
+          import android.view.*
+          import android.view.animation.OvershootInterpolator
+          import android.widget.*
+          import java.net.Inet4Address
+          import java.net.NetworkInterface
+
+          class Dock(c: Context, val pick: (Int) -> Unit) : View(c) {
+            private val d = resources.displayMetrics.density
+            private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val names = listOf("Beranda", "Pengaturan", "Developer")
+            private val icons = listOf("🏠", "⚙️", "👨‍💻")
+            private var pos = 0f
+            private var stretch = 0f
+            private var dir = 0f
+            private var anim: ValueAnimator? = null
+            private fun cell() = (width - 16 * d) / 3
+
+            override fun onDraw(cv: Canvas) {
+              val pad = 8 * d
+              val bar = RectF(pad, pad, width - pad, height - pad)
+              p.style = Paint.Style.FILL
+              p.color = Color.WHITE
+              p.setShadowLayer(8 * d, 0f, 3 * d, 0x33000000)
+              cv.drawRoundRect(bar, bar.height() / 2, bar.height() / 2, p)
+              p.clearShadowLayer()
+              val cx = pad + cell() * (pos + 0.5f)
+              val cy = height / 2f
+              val hw = cell() / 2 - 6 * d + stretch
+              val hh = bar.height() / 2 - 5 * d - stretch * 0.25f
+              val glass = RectF(cx - hw, cy - hh, cx + hw, cy + hh)
+              p.color = Color.WHITE
+              p.shader = LinearGradient(glass.left, glass.top, glass.right, glass.bottom,
+                intArrayOf(0x883EC8FF.toInt(), 0x33FFFFFF, 0x88B78CFF.toInt()), null, Shader.TileMode.CLAMP)
+              cv.drawRoundRect(glass, hh, hh, p)
+              for (n in 1..3) {
+                cv.drawCircle(cx - dir * (hw + n * 9 * d), cy + (n % 2 * 2 - 1) * 8 * d,
+                  stretch * (0.4f - n * 0.08f), p)
+              }
+              p.shader = null
+              p.style = Paint.Style.STROKE
+              p.strokeWidth = 1.5f * d
+              p.color = 0x665B8DEF
+              cv.drawRoundRect(glass, hh, hh, p)
+              p.style = Paint.Style.FILL
+              p.color = 0xCCFFFFFF.toInt()
+              cv.drawRoundRect(RectF(cx - hw * 0.6f, glass.top + 3 * d, cx + hw * 0.2f,
+                glass.top + 7 * d), 3 * d, 3 * d, p)
+              p.textAlign = Paint.Align.CENTER
+              for (i in 0..2) {
+                val x = pad + cell() * (i + 0.5f)
+                p.color = 0xFF1F2937.toInt()
+                p.textSize = 20 * d
+                cv.drawText(icons[i], x, cy, p)
+                p.textSize = 12 * d
+                cv.drawText(names[i], x, cy + 18 * d, p)
+              }
+            }
+
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+              val at = ((e.x - 8 * d) / cell() - 0.5f).coerceIn(0f, 2f)
+              when (e.action) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                  anim?.cancel()
+                  dir = Math.signum(at - pos)
+                  stretch = minOf(Math.abs(at - pos) * cell(), 18 * d)
+                  pos = at
+                  invalidate()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                  val target = Math.round(at)
+                  val from = pos
+                  anim = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 420
+                    interpolator = OvershootInterpolator(2f)
+                    addUpdateListener {
+                      val v = it.animatedValue as Float
+                      pos = from + (target - from) * v
+                      stretch = 16 * d * Math.abs(1 - v)
+                      invalidate()
+                    }
+                    start()
+                  }
+                  pick(target)
+                }
+              }
+              return true
+            }
+          }
+
+          class MainActivity : Activity() {
+            private lateinit var page: LinearLayout
+            private var tab = 0
+            private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+            override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = Color.WHITE
+              window.navigationBarColor = Color.WHITE
+              window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+              page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(24), dp(32), dp(24), dp(24))
+              }
+              setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.WHITE)
+                addView(ScrollView(context).apply { addView(page) }, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(Dock(context) { tab = it; show() }, LinearLayout.LayoutParams(-1, dp(84)))
+              })
+              show()
+            }
+
+            private fun text(s: String, size: Float) = page.addView(TextView(this).apply {
+              text = s; textSize = size; setTextColor(0xFF1F2937.toInt())
+              setPadding(0, dp(8), 0, dp(8))
+            })
+
+            private fun button(s: String, color: Int, act: () -> Unit) = page.addView(Button(this).apply {
+              text = s; setTextColor(Color.WHITE); stateListAnimator = null
+              background = GradientDrawable().apply { setColor(color); cornerRadius = dp(16).toFloat() }
+              setOnClickListener { act() }
+            }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+
+            private fun addresses() = NetworkInterface.getNetworkInterfaces().toList()
+              .flatMap { it.inetAddresses.toList() }
+              .filter { it is Inet4Address && !it.isLoopbackAddress }
+              .joinToString("\n") { "http://${it.hostAddress}:8080/${MirrorService.pin}" }
+
+            private fun show() {
+              page.removeAllViews()
+              val blue = 0xFF3B82F6.toInt()
+              when (tab) {
+                0 -> {
+                  text("Mirror Gue", 30f)
+                  text(if (MirrorService.active) "🟢 Status: ON" else "⚪ Status: OFF", 18f)
+                  button("MULAI", blue) {
+                    val m = getSystemService(MediaProjectionManager::class.java)
+                    startActivityForResult(m.createScreenCaptureIntent(), 1)
+                  }
+                  button("STOP", 0xFFEF4444.toInt()) {
+                    stopService(Intent(this, MirrorService::class.java))
+                    MirrorService.active = false
+                    show()
+                  }
+                  if (MirrorService.active) {
+                    text("Buka di browser:\n" + addresses(), 17f)
+                    button("SALIN ALAMAT", 0xFF6B7280.toInt()) {
+                      getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("alamat", addresses()))
+                    }
+                  }
+                }
+                1 -> {
+                  text("Pengaturan", 30f)
+                  text("Kualitas gambar: ${MirrorService.quality}", 18f)
+                  for ((name, q) in listOf("Hemat" to 40, "Normal" to 60, "Tajam" to 85)) {
+                    button(name, if (MirrorService.quality == q) blue else 0xFF9CA3AF.toInt()) {
+                      MirrorService.quality = q
+                      show()
+                    }
+                  }
+                }
+                else -> {
+                  text("Developer", 30f)
+                  text("Dibuat oleh sdex724\nMirror Gue versi 2.0", 18f)
+                }
+              }
+            }
+
+            override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+              if (req != 1 || res != RESULT_OK || data == null) return
+              if (!MirrorService.active) MirrorService.pin = (1000..9999).random().toString()
+              MirrorService.active = true
+              startForegroundService(Intent(this, MirrorService::class.java)
+                .putExtra("code", res).putExtra("data", data).putExtra("pin", MirrorService.pin))
+              show()
+            }
+          }
+          EOF
+          cat > app/src/main/java/id/mirror/MirrorService.kt <<'EOF'
+          package id.mirror
+
+          import android.app.*
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.graphics.Bitmap
+          import android.graphics.PixelFormat
+          import android.hardware.display.DisplayManager
+          import android.hardware.display.VirtualDisplay
+          import android.media.ImageReader
+          import android.media.projection.MediaProjection
+          import android.media.projection.MediaProjectionManager
+          import android.os.Handler
+          import android.os.HandlerThread
+          import android.os.IBinder
+          import java.io.ByteArrayOutputStream
+          import java.net.ServerSocket
+          import java.net.Socket
+          import kotlin.concurrent.thread
+
+          class MirrorService : Service() {
+            companion object {
+              @Volatile var active = false
+              @Volatile var quality = 60
+              var pin = ""
+            }
+            @Volatile private var frame: ByteArray? = null
+            @Volatile private var running = false
+            private var server: ServerSocket? = null
+            private var projection: MediaProjection? = null
+            private var display: VirtualDisplay? = null
+            private var reader: ImageReader? = null
+            private val worker = HandlerThread("capture")
+
+            override fun onBind(i: Intent?): IBinder? = null
+
+            override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+              if (running || i == null) return START_NOT_STICKY
+              running = true
+              getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel("m", "Mirror", NotificationManager.IMPORTANCE_LOW))
+              val note = Notification.Builder(this, "m")
+                .setContentTitle("Layar sedang dibagikan")
+                .setSmallIcon(android.R.drawable.ic_menu_view).build()
+              startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+
+              worker.start()
+              val handler = Handler(worker.looper)
+              @Suppress("DEPRECATION")
+              val data = i.getParcelableExtra<Intent>("data")!!
+              val p = getSystemService(MediaProjectionManager::class.java)
+                .getMediaProjection(i.getIntExtra("code", 0), data)!!
+              projection = p
+              p.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { stopSelf() }
+              }, handler)
+
+              val dm = resources.displayMetrics
+              val w = dm.widthPixels / 2
+              val h = dm.heightPixels / 2
+              val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
+              reader = r
+              display = p.createVirtualDisplay("mirror", w, h, dm.densityDpi / 2,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, handler)
+
+              handler.post(object : Runnable {
+                override fun run() {
+                  if (!running) return
+                  r.acquireLatestImage()?.use { img ->
+                    val plane = img.planes[0]
+                    val full = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, h,
+                      Bitmap.Config.ARGB_8888)
+                    full.copyPixelsFromBuffer(plane.buffer)
+                    val out = ByteArrayOutputStream()
+                    Bitmap.createBitmap(full, 0, 0, w, h)
+                      .compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    frame = out.toByteArray()
+                  }
+                  handler.postDelayed(this, 80)
+                }
+              })
+
+              val pin = i.getStringExtra("pin")
+              thread {
+                try {
+                  val s = ServerSocket(8080)
+                  server = s
+                  while (running) {
+                    val c = s.accept()
+                    thread { serve(c, "/$pin") }
+                  }
+                } catch (_: Exception) {}
+              }
+              return START_NOT_STICKY
+            }
+
+            private fun serve(c: Socket, path: String) {
+              try {
+                c.use {
+                  val line = it.getInputStream().bufferedReader().readLine() ?: return
+                  val out = it.getOutputStream()
+                  if (line.split(" ").getOrNull(1) != path) {
+                    out.write("HTTP/1.1 404 Not Found\r\n\r\n".toByteArray())
+                    return
+                  }
+                  out.write(("HTTP/1.1 200 OK\r\nCache-Control: no-cache\r\n" +
+                    "Content-Type: multipart/x-mixed-replace; boundary=f\r\n\r\n").toByteArray())
+                  while (running) {
+                    frame?.let { jpg ->
+                      out.write(("--f\r\nContent-Type: image/jpeg\r\n" +
+                        "Content-Length: ${jpg.size}\r\n\r\n").toByteArray())
+                      out.write(jpg)
+                      out.write("\r\n".toByteArray())
+                      out.flush()
+                    }
+                    Thread.sleep(100)
+                  }
+                }
+              } catch (_: Exception) {}
+            }
+
+            override fun onDestroy() {
+              running = false
+              active = false
+              server?.close()
+              display?.release()
+              projection?.stop()
+              worker.quitSafely()
+            }
+          }
+          EOF
+      - name: Pasang ikon
+        run: |
+          if [ -f icon.png ]; then
+            mkdir -p app/src/main/res/drawable
+            cp icon.png app/src/main/res/drawable/icon.png
+            sed -i 's|<application |<application android:icon="@drawable/icon" |' app/src/main/AndroidManifest.xml
+          fi
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mirror-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
